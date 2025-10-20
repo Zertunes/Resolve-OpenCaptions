@@ -3,7 +3,7 @@
 import sys
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-
+from datetime import timedelta
 
 # ------------------------- resolve api connection -------------------------
 
@@ -333,19 +333,18 @@ def get_available_templates():
         print(f"Error getting templates: {e}")
         return []
 
-def main():
-    root = tk.Tk()
-    root.focus_force()
-    root.title("OpenCaptions")
-    root.geometry("720x540")
-    root.minsize(720, 540)
+# ------------------------- UI -------------------------
+
+def build_import_tab(notebook, templates, get_templates_func, srt2df_func, df2NewtimelineText_func):
+    frame = ttk.Frame(notebook, padding=24)
+    notebook.add(frame, text="Import SRT")
 
     status_var = tk.StringVar()
     remove_punctuation_var = tk.BooleanVar(value=True)
     text_transform_options = ["Keep Case", "Lowercase", "Uppercase", "Capitalize All Words"]
     text_transform_var = tk.StringVar(value=text_transform_options[0])
 
-    style = ttk.Style(root)
+    style = ttk.Style(frame)
     style.configure("Delete.TButton", foreground="red")
 
     templates = get_available_templates()
@@ -449,10 +448,10 @@ def main():
                 return
         status_var.set(f"Created {len(track_entries)} Text+ tracks.")
 
-    content = ttk.Frame(root, padding=24)
+    content = ttk.Frame(frame, padding=24)
     content.grid(row=0, column=0, sticky="nsew")
-    root.columnconfigure(0, weight=1)
-    root.rowconfigure(0, weight=1)
+    frame.columnconfigure(0, weight=1)
+    frame.rowconfigure(0, weight=1)
 
     content.columnconfigure(0, weight=1)
     content.rowconfigure(0, weight=1)
@@ -501,8 +500,97 @@ def main():
     status_lbl = ttk.Label(status_frame, textvariable=status_var)
     status_lbl.grid(row=0, column=0, sticky="w")
 
-    add_track_entry()
-    refresh_templates()
+    frame.columnconfigure(2, weight=1)
+    return frame
+
+# ------------------------- Export Tab -------------------------
+
+def build_export_tab(notebook):
+    frame = ttk.Frame(notebook, padding=24)
+    notebook.add(frame, text="Export Text+ to SRT")
+
+    ttk.Label(frame, text="Select Track to Export:").grid(row=0, column=0, sticky="w")
+    track_var = tk.StringVar()
+    tracks = get_video_tracks()
+    track_combo = ttk.Combobox(frame, textvariable=track_var, values=tracks, state="readonly", width=40)
+    track_combo.grid(row=0, column=1, sticky="ew", pady=5)
+    if tracks:
+        track_var.set(tracks[0])
+
+    ttk.Label(frame, text="Save SRT File:").grid(row=1, column=0, sticky="w")
+    srt_path_var = tk.StringVar()
+    srt_entry = ttk.Entry(frame, textvariable=srt_path_var, width=40)
+    srt_entry.grid(row=1, column=1, sticky="ew", pady=5)
+
+    def select_output():
+        path = filedialog.asksaveasfilename(
+            title="Save SRT File As", defaultextension=".srt", filetypes=[("SRT files", "*.srt"), ("All files", "*.*")]
+        )
+        if path:
+            srt_path_var.set(path)
+
+    ttk.Button(frame, text="Browse...", command=select_output).grid(row=1, column=2, padx=5)
+
+    subtract_offset_var = tk.BooleanVar(value=True)
+    ttk.Checkbutton(
+        frame,
+        text="Subtract 1-hour offset (timeline starts at 01:00:00)",
+        variable=subtract_offset_var
+    ).grid(row=2, column=0, columnspan=3, sticky="w", pady=10)
+
+    status_var = tk.StringVar(value="Ready.")
+    ttk.Label(frame, textvariable=status_var).grid(row=4, column=0, columnspan=3, sticky="w", pady=10)
+
+    def export_srt():
+        selected_track = track_var.get()
+        out_path = srt_path_var.get()
+
+        if not selected_track:
+            messagebox.showerror("Error", "Please select a track.")
+            return
+        if not out_path:
+            messagebox.showerror("Error", "Please choose an output SRT file path.")
+            return
+
+        df = timelineText2df(timeline, selected_track)
+        if not df:
+            messagebox.showwarning("No Text+", f"No Text+ clips found on track '{selected_track}'.")
+            return
+
+        # Apply offset fix
+        if subtract_offset_var.get():
+            for row in df:
+                row['start'] = max(0, row['start'] - 3600)
+                row['end'] = max(0, row['end'] - 3600)
+
+        df2srt(df, out_path)
+        status_var.set(f"Exported {len(df)} captions to {out_path}")
+        messagebox.showinfo("Success", f"SRT export complete!\nSaved to:\n{out_path}")
+
+    ttk.Button(frame, text="Export SRT", command=export_srt).grid(row=3, column=0, columnspan=3, pady=15)
+    return frame
+
+# ------------------------- Main -------------------------
+
+def main():
+    root = tk.Tk()
+    root.focus_force()
+    root.title("OpenCaptions")
+    root.geometry("720x540")
+    root.minsize(720, 540)
+
+    notebook = ttk.Notebook(root)
+    notebook.pack(fill="both", expand=True)
+
+    # Import SRT tab
+    from copy import deepcopy
+    templates = []
+    def fake_get_templates(): return templates
+    def fake_df2NewtimelineText(*args, **kwargs): return True  # placeholder
+    build_import_tab(notebook, templates, fake_get_templates, srt2df, lambda *a, **kw: True)
+
+    # Export Text+ to SRT tab
+    build_export_tab(notebook)
 
     root.mainloop()
 
