@@ -339,7 +339,8 @@ def build_import_tab(notebook, templates, get_templates_func, srt2df_func, df2Ne
     frame = ttk.Frame(notebook, padding=24)
     notebook.add(frame, text="Import SRT")
 
-    status_var = tk.StringVar()
+    status_var = tk.StringVar(value="Ready.")
+    
     remove_punctuation_var = tk.BooleanVar(value=True)
     text_transform_options = ["Keep Case", "Lowercase", "Uppercase", "Capitalize All Words"]
     text_transform_var = tk.StringVar(value=text_transform_options[0])
@@ -347,14 +348,15 @@ def build_import_tab(notebook, templates, get_templates_func, srt2df_func, df2Ne
     style = ttk.Style(frame)
     style.configure("Delete.TButton", foreground="red")
 
-    templates = get_available_templates()
+    templates = []
     track_entries = []
     add_button = None
 
     def select_srt_file(entry):
-        if entry not in track_entries:
-            return
-        path = filedialog.askopenfilename(title="Select SRT File", filetypes=[("SRT files", "*.srt"), ("All files", "*.*")])
+        path = filedialog.askopenfilename(
+            title="Select SRT File",
+            filetypes=[("SRT files", "*.srt"), ("All files", "*.*")]
+        )
         if path:
             entry["srt_var"].set(path)
 
@@ -362,16 +364,16 @@ def build_import_tab(notebook, templates, get_templates_func, srt2df_func, df2Ne
         nonlocal add_button
         if entry not in track_entries:
             return
-        for widget in (entry["label"], entry["template_combo"], entry["srt_entry"], entry["select_button"], entry["delete_button"]):
+        for widget in (
+            entry["label"], entry["template_combo"], entry["srt_entry"],
+            entry["select_button"], entry["delete_button"]
+        ):
             widget.destroy()
         track_entries.remove(entry)
-        for index, entry_item in enumerate(track_entries):
-            entry_item["label"].configure(text=f"Track {index + 1}")
-            entry_item["label"].grid_configure(row=index + 1)
-            entry_item["template_combo"].grid_configure(row=index + 1)
-            entry_item["srt_entry"].grid_configure(row=index + 1)
-            entry_item["select_button"].grid_configure(row=index + 1)
-            entry_item["delete_button"].grid_configure(row=index + 1)
+        for i, e in enumerate(track_entries):
+            e["label"].configure(text=f"Track {i + 1}")
+            for key in ["label", "template_combo", "srt_entry", "select_button", "delete_button"]:
+                e[key].grid_configure(row=i + 1)
         if add_button is not None:
             add_button.state(["!disabled"])
         status_var.set("Removed track.")
@@ -383,28 +385,34 @@ def build_import_tab(notebook, templates, get_templates_func, srt2df_func, df2Ne
             if add_button is not None:
                 add_button.state(["disabled"])
             return
-        index = len(track_entries)
-        template_var = tk.StringVar(value=templates[0] if templates else "")
+
+        idx = len(track_entries)
+        template_var = tk.StringVar()
         srt_var = tk.StringVar()
-        entry = {
-            "template_var": template_var,
-            "srt_var": srt_var,
-        }
-        label = ttk.Label(tracks_frame, text=f"Track {index + 1}")
-        label.grid(row=index + 1, column=0, sticky="w", pady=(4, 0))
+        entry = {"template_var": template_var, "srt_var": srt_var}
+
+        label = ttk.Label(tracks_frame, text=f"Track {idx + 1}")
+        label.grid(row=idx + 1, column=0, sticky="w", pady=(4, 0))
         entry["label"] = label
-        template_combo = ttk.Combobox(tracks_frame, textvariable=template_var, values=templates, state="readonly")
-        template_combo.grid(row=index + 1, column=1, sticky="ew", pady=(4, 0))
+
+        template_combo = ttk.Combobox(tracks_frame, textvariable=template_var, state="readonly", values=templates)
+        template_combo.grid(row=idx + 1, column=1, sticky="ew", pady=(4, 0))
         entry["template_combo"] = template_combo
+
         srt_entry = ttk.Entry(tracks_frame, textvariable=srt_var)
-        srt_entry.grid(row=index + 1, column=2, sticky="ew", pady=(4, 0))
+        srt_entry.grid(row=idx + 1, column=2, sticky="ew", pady=(4, 0))
         entry["srt_entry"] = srt_entry
+
         select_button = ttk.Button(tracks_frame, text="Select", command=lambda e=entry: select_srt_file(e))
-        select_button.grid(row=index + 1, column=3, sticky="w", pady=(4, 0))
+        select_button.grid(row=idx + 1, column=3, sticky="w", pady=(4, 0))
         entry["select_button"] = select_button
-        delete_button = ttk.Button(tracks_frame, text="X", width=1, style="Delete.TButton", command=lambda e=entry: remove_track_entry(e))
-        delete_button.grid(row=index + 1, column=4, sticky="w", pady=(4, 0))
+
+        delete_button = ttk.Button(
+            tracks_frame, text="X", width=2, style="Delete.TButton", command=lambda e=entry: remove_track_entry(e)
+        )
+        delete_button.grid(row=idx + 1, column=4, sticky="w", pady=(4, 0))
         entry["delete_button"] = delete_button
+
         track_entries.append(entry)
         if len(track_entries) == 6 and add_button is not None:
             add_button.state(["disabled"])
@@ -412,31 +420,28 @@ def build_import_tab(notebook, templates, get_templates_func, srt2df_func, df2Ne
     def refresh_templates():
         nonlocal templates
         templates = get_available_templates()
-        if templates:
-            status_var.set(f"Found {len(templates)} templates")
+        if not templates:
+            status_var.set("No templates found. Add Text+ compositions under 'Captions Templates' in Media Pool.")
         else:
-            status_var.set("No Text+ templates found in Media Pool")
+            status_var.set(f"Found {len(templates)} templates")
         for entry in track_entries:
             entry["template_combo"]["values"] = templates
             if templates:
-                if entry["template_var"].get() not in templates:
-                    entry["template_var"].set(templates[0])
-            else:
-                entry["template_var"].set("")
+                entry["template_var"].set(templates[0])
 
     def execute_callback():
         if not track_entries:
-            status_var.set("Add at least one track.")
+            status_var.set("Please add at least one track.")
             return
-        for index, entry in enumerate(track_entries, start=1):
+        for i, entry in enumerate(track_entries, start=1):
             if not entry["srt_var"].get() or not entry["template_var"].get():
                 status_var.set(f"Track {index} is missing an SRT file or template.")
                 return
         global timeline
         timeline = project.GetCurrentTimeline()
-        for index, entry in enumerate(track_entries, start=1):
-            df = srt2df(entry["srt_var"].get())
-            success = df2NewtimelineText(
+        for i, entry in enumerate(track_entries, start=1):
+            df = srt2df_func(entry["srt_var"].get())
+            success = df2NewtimelineText_func(
                 df,
                 timeline,
                 entry["template_var"].get(),
@@ -446,21 +451,12 @@ def build_import_tab(notebook, templates, get_templates_func, srt2df_func, df2Ne
             if not success:
                 status_var.set(f"Failed to create track {index}.")
                 return
-        status_var.set(f"Created {len(track_entries)} Text+ tracks.")
+        status_var.set(f"Created {len(track_entries)} Text+ tracks successfully.")
 
-    content = ttk.Frame(frame, padding=24)
-    content.grid(row=0, column=0, sticky="nsew")
-    frame.columnconfigure(0, weight=1)
-    frame.rowconfigure(0, weight=1)
-
-    content.columnconfigure(0, weight=1)
-    content.rowconfigure(0, weight=1)
-
-    tracks_section = ttk.LabelFrame(content, text="Tracks", padding=(16, 12))
+    tracks_section = ttk.LabelFrame(frame, text="Tracks", padding=(16, 12))
     tracks_section.grid(row=0, column=0, sticky="nsew", pady=(0, 12))
     tracks_section.columnconfigure(1, weight=1)
     tracks_section.columnconfigure(2, weight=1)
-    tracks_section.rowconfigure(0, weight=1)
 
     tracks_frame = ttk.Frame(tracks_section)
     tracks_frame.grid(row=0, column=0, columnspan=5, sticky="nsew")
@@ -481,26 +477,31 @@ def build_import_tab(notebook, templates, get_templates_func, srt2df_func, df2Ne
     add_button.grid(row=0, column=0, sticky="w")
     ttk.Button(controls_frame, text="Refresh Templates", command=refresh_templates).grid(row=0, column=1, sticky="w", padx=(12, 0))
 
-    options_section = ttk.LabelFrame(content, text="Options", padding=(16, 12))
+    options_section = ttk.LabelFrame(frame, text="Options", padding=(16, 12))
     options_section.grid(row=1, column=0, sticky="ew")
     options_section.columnconfigure(1, weight=1)
 
     ttk.Label(options_section, text="Case").grid(row=0, column=0, sticky="w")
-    ttk.Combobox(options_section, textvariable=text_transform_var, values=text_transform_options, state="readonly").grid(row=0, column=1, sticky="ew")
+    ttk.Combobox(
+        options_section, textvariable=text_transform_var, values=text_transform_options, state="readonly"
+    ).grid(row=0, column=1, sticky="ew")
     ttk.Label(options_section, text="Remove punctuation").grid(row=1, column=0, sticky="w", pady=(12, 0))
-    ttk.Checkbutton(options_section, variable=remove_punctuation_var, onvalue=True, offvalue=False).grid(row=1, column=1, sticky="w", pady=(12, 0))
+    ttk.Checkbutton(
+        options_section, variable=remove_punctuation_var, onvalue=True, offvalue=False
+    ).grid(row=1, column=1, sticky="w", pady=(12, 0))
 
-    actions_frame = ttk.Frame(content)
+    actions_frame = ttk.Frame(frame)
     actions_frame.grid(row=2, column=0, sticky="ew", pady=(16, 0))
     ttk.Button(actions_frame, text="Execute", command=execute_callback).grid(row=0, column=0, sticky="ew")
     actions_frame.columnconfigure(0, weight=1)
 
-    status_frame = ttk.Frame(content)
+    status_frame = ttk.Frame(frame)
     status_frame.grid(row=3, column=0, sticky="ew", pady=(12, 0))
-    status_lbl = ttk.Label(status_frame, textvariable=status_var)
-    status_lbl.grid(row=0, column=0, sticky="w")
+    ttk.Label(status_frame, textvariable=status_var).grid(row=0, column=0, sticky="w")
 
-    frame.columnconfigure(2, weight=1)
+    add_track_entry()
+    refresh_templates()
+
     return frame
 
 # ------------------------- Export Tab -------------------------
@@ -586,8 +587,7 @@ def main():
     from copy import deepcopy
     templates = []
     def fake_get_templates(): return templates
-    def fake_df2NewtimelineText(*args, **kwargs): return True  # placeholder
-    build_import_tab(notebook, templates, fake_get_templates, srt2df, lambda *a, **kw: True)
+    build_import_tab(notebook, templates, get_available_templates, srt2df, df2NewtimelineText)
 
     # Export Text+ to SRT tab
     build_export_tab(notebook)
